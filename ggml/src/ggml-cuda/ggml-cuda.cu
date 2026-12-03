@@ -171,10 +171,9 @@ static bool ggml_cuda_pinned_memory_disabled() {
 }
 
 static bool ggml_cuda_register_host_enabled() {
-#if defined(_WIN32) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+#if (defined(_WIN32) || defined(__linux__)) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
     const int def = 1;
 #else
-    // pinning the mmap'd model hung or slowed some Linux systems (#6149), and the open kernel modules cannot pin read-only memory
     const int def = 0;
 #endif
     static const bool enabled = ggml_cuda_env_int("GGML_CUDA_REGISTER_HOST", def) != 0 && !ggml_cuda_pinned_memory_disabled();
@@ -3946,7 +3945,13 @@ bool ggml_backend_cuda_register_host_buffer(void * buffer, size_t size) {
     }
 
 #if CUDART_VERSION >= 11010 || defined(GGML_USE_MUSA) || defined(GGML_USE_HIP)
-    cudaError_t err = cudaHostRegister(buffer, size, cudaHostRegisterPortable | cudaHostRegisterReadOnly);
+#if defined(__linux__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+    // open kernel modules do not support cudaHostRegisterReadOnly, and read-only pinning of file-backed mappings caused hangs (#6149)
+    const unsigned int flags = cudaHostRegisterPortable;
+#else
+    const unsigned int flags = cudaHostRegisterPortable | cudaHostRegisterReadOnly;
+#endif
+    cudaError_t err = cudaHostRegister(buffer, size, flags);
     if (err != cudaSuccess) {
         // clear the error
         (void)cudaGetLastError();

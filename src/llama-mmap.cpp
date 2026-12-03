@@ -708,7 +708,12 @@ struct llama_mmap::impl {
     impl(struct llama_file * file, size_t prefetch, bool numa, const llama_mmap::ranges & lazy_ranges) {
         size = file->size();
         int fd = file->file_id();
+#ifdef __linux__
+        // MAP_PRIVATE keeps read-only mappings shared with the page cache, and allows copy-on-write pinning via mprotect
+        int flags = MAP_PRIVATE;
+#else
         int flags = MAP_SHARED;
+#endif
         if (numa) { prefetch = 0; }
 #ifdef __linux__
         if (posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL)) {
@@ -1134,5 +1139,28 @@ void llama_prefetch(llama_memory_ranges mr) {
 #endif
 #else
     GGML_UNUSED(mr);
+#endif
+}
+
+bool llama_mmap_set_writable(void * addr, size_t size, bool writable) {
+#if defined(__linux__) && defined(_POSIX_MAPPED_FILES)
+    if (!addr || size == 0) {
+        return false;
+    }
+
+    static const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) {
+        return false;
+    }
+
+    const size_t page = (size_t) page_size;
+    const uintptr_t beg = (uintptr_t) addr & ~(page - 1);
+    const uintptr_t end = ((uintptr_t) addr + size + page - 1) & ~(page - 1);
+    return mprotect((void *) beg, end - beg, writable ? (PROT_READ | PROT_WRITE) : PROT_READ) == 0;
+#else
+    GGML_UNUSED(addr);
+    GGML_UNUSED(size);
+    GGML_UNUSED(writable);
+    return false;
 #endif
 }

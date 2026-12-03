@@ -88,3 +88,6 @@ using llama_memory_ranges = std::vector<llama_memory_range>;
 
 // Prefetch the host pages covering these memory ranges.
 void llama_prefetch(llama_memory_ranges mr);
+
+// On Linux, switch a private file mapping range between writable and read-only for pinning.
+bool llama_mmap_set_writable(void * addr, size_t size, bool writable);

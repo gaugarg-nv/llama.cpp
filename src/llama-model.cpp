@@ -2688,9 +2688,19 @@ void llama_model::pin_mapped_weights(ggml_backend_reg_t reg, const std::vector<c
     size_t n_bytes  = 0;
     size_t n_pinned = 0;
     bool ok = true;
+    bool need_writable = false;
     for (const auto & [ptr, size] : ranges) {
         n_bytes += size;
-        ok = ok && size <= rem - n_pinned && pin_fn(ptr, size);
+        if (ok && size <= rem - n_pinned) {
+            ok = !need_writable && pin_fn(ptr, size);
+            if (!ok && llama_mmap_set_writable(ptr, size, true)) {
+                ok = pin_fn(ptr, size);
+                llama_mmap_set_writable(ptr, size, false);
+                need_writable = ok;
+            }
+        } else {
+            ok = false;
+        }
         if (ok) {
             pimpl->pinned.emplace(ptr, unpin_fn);
             n_pinned += size;
